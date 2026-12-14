@@ -1,6 +1,8 @@
 package dev.example.dots
 
 import android.app.Application
+import dev.example.dots.data.ChatRepository
+import dev.example.dots.data.DotsDatabase
 import dev.example.dots.provider.LLMProvider
 import dev.example.dots.provider.OpenAiCompatibleProvider
 import dev.example.dots.settings.AndroidKeystoreCipher
@@ -20,5 +22,13 @@ class DotsApp : Application() {
             dataStore = applicationContext.settingsDataStore,
             cipher = AndroidKeystoreCipher(),
         )
+    }
+
+    val database: DotsDatabase by lazy {
+        DotsDatabase.create(applicationContext)
+    }
+
+    val chatRepository: ChatRepository by lazy {
+        ChatRepository(database.chatDao())
     }
 }

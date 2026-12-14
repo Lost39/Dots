@@ -1,6 +1,10 @@
 package dev.example.dots.ui
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import dev.example.dots.data.ChatDao
+import dev.example.dots.data.ChatRepository
+import dev.example.dots.data.ConversationEntity
+import dev.example.dots.data.MessageEntity
 import dev.example.dots.provider.ChatEvent
 import dev.example.dots.provider.ChatRequest
 import dev.example.dots.provider.LLMProvider
@@ -11,8 +15,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -42,6 +48,41 @@ class ChatViewModelTest {
         override fun decrypt(ciphertext: String): String = ciphertext
     }
 
+    private class FakeChatDao : ChatDao {
+        private val conversations = MutableStateFlow<List<ConversationEntity>>(emptyList())
+        private val messages = MutableStateFlow<List<MessageEntity>>(emptyList())
+
+        override fun observeConversations(): Flow<List<ConversationEntity>> =
+            conversations.map { list -> list.sortedByDescending { it.updatedAt } }
+
+        override fun observeMessages(conversationId: String): Flow<List<MessageEntity>> =
+            messages.map { list ->
+                list.filter { it.conversationId == conversationId }.sortedBy { it.createdAt }
+            }
+
+        override suspend fun getMessages(conversationId: String): List<MessageEntity> =
+            messages.value.filter { it.conversationId == conversationId }.sortedBy { it.createdAt }
+
+        override suspend fun insertConversation(conversation: ConversationEntity) {
+            conversations.value = conversations.value.filterNot { it.id == conversation.id } + conversation
+        }
+
+        override suspend fun updateConversationTimestamp(id: String, updatedAt: Long) {
+            conversations.value = conversations.value.map {
+                if (it.id == id) it.copy(updatedAt = updatedAt) else it
+            }
+        }
+
+        override suspend fun deleteConversation(id: String) {
+            conversations.value = conversations.value.filterNot { it.id == id }
+            messages.value = messages.value.filterNot { it.conversationId == id }
+        }
+
+        override suspend fun insertMessage(message: MessageEntity) {
+            messages.value = messages.value.filterNot { it.id == message.id } + message
+        }
+    }
+
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
@@ -52,7 +93,7 @@ class ChatViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private suspend fun createRepo(name: String): SettingsRepository {
+    private suspend fun createSettingsRepo(name: String): SettingsRepository {
         val dataStore = PreferenceDataStoreFactory.create(
             produceFile = { tempFolder.newFile(name) },
         )
@@ -71,8 +112,9 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun sendMessage_streamsTokensAndCompletes() = runTest(testDispatcher) {
-        val repo = createRepo("chat1.preferences_pb")
+    fun sendMessage_createsAutoTitledConversationAndSurvivesRestart() = runTest(testDispatcher) {
+        val settingsRepo = createSettingsRepo("chat1.preferences_pb")
+        val chatRepo = ChatRepository(FakeChatDao())
         var capturedSystemPrompt: String? = null
         val provider = object : LLMProvider {
             override fun streamChat(request: ChatRequest): Flow<ChatEvent> = flow {
@@ -83,32 +125,44 @@ class ChatViewModelTest {
             }
         }
 
-        val vm = ChatViewModel(repo, provider)
-        val collectJob = launch { vm.uiState.collect {} }
+        val vm1 = ChatViewModel(settingsRepo, chatRepo, provider)
+        val job1 = launch { vm1.uiState.collect {} }
 
-        vm.sendMessage("Hi there")
+        vm1.sendMessage("Explain Kotlin coroutines in simple terms please")
         advanceUntilIdle()
 
-        val state = vm.uiState.value
+        val state1 = vm1.uiState.value
         assertEquals("You are helpful.", capturedSystemPrompt)
-        assertEquals(2, state.messages.size)
-        assertEquals("Hi there", state.messages[0].content)
-        assertEquals("Hello world", state.messages[1].content)
-        assertFalse(state.isStreaming)
-        assertNull(state.errorMessage)
-        collectJob.cancel()
+        assertEquals(1, state1.conversations.size)
+        assertEquals("Explain Kotlin coroutines in simple t...", state1.currentConversation?.title)
+        assertEquals(2, state1.messages.size)
+        assertEquals("Hello world", state1.messages[1].content)
+        assertFalse(state1.isStreaming)
+        job1.cancel()
+
+        // Simulate app restart with a fresh ViewModel reading the same repository.
+        val vm2 = ChatViewModel(settingsRepo, chatRepo, provider)
+        val job2 = launch { vm2.uiState.collect {} }
+        advanceUntilIdle()
+
+        val state2 = vm2.uiState.value
+        assertEquals(1, state2.conversations.size)
+        assertEquals(2, state2.messages.size)
+        assertEquals("Hello world", state2.messages[1].content)
+        job2.cancel()
     }
 
     @Test
     fun sendMessage_errorRemovesEmptyPlaceholderAndShowsError() = runTest(testDispatcher) {
-        val repo = createRepo("chat2.preferences_pb")
+        val settingsRepo = createSettingsRepo("chat2.preferences_pb")
+        val chatRepo = ChatRepository(FakeChatDao())
         val provider = object : LLMProvider {
             override fun streamChat(request: ChatRequest): Flow<ChatEvent> = flow {
                 emit(ChatEvent.Error("Unauthorized (401): Invalid API key"))
             }
         }
 
-        val vm = ChatViewModel(repo, provider)
+        val vm = ChatViewModel(settingsRepo, chatRepo, provider)
         val collectJob = launch { vm.uiState.collect {} }
 
         vm.sendMessage("Hi")
@@ -123,8 +177,9 @@ class ChatViewModelTest {
     }
 
     @Test
-    fun stopStreaming_cancelsInFlightStreamAndKeepsPartialText() = runTest(testDispatcher) {
-        val repo = createRepo("chat3.preferences_pb")
+    fun stopStreaming_cancelsInFlightStreamAndPersistsPartialText() = runTest(testDispatcher) {
+        val settingsRepo = createSettingsRepo("chat3.preferences_pb")
+        val chatRepo = ChatRepository(FakeChatDao())
         val provider = object : LLMProvider {
             override fun streamChat(request: ChatRequest): Flow<ChatEvent> = flow {
                 emit(ChatEvent.TextDelta("Partial"))
@@ -134,7 +189,7 @@ class ChatViewModelTest {
             }
         }
 
-        val vm = ChatViewModel(repo, provider)
+        val vm = ChatViewModel(settingsRepo, chatRepo, provider)
         val collectJob = launch { vm.uiState.collect {} }
 
         vm.sendMessage("Tell me a story")
@@ -145,6 +200,41 @@ class ChatViewModelTest {
         val state = vm.uiState.value
         assertFalse(state.isStreaming)
         assertEquals("Partial", state.messages[1].content)
+        assertFalse(state.messages[1].isStreaming)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun newChatAndDeleteConversation_manageConversationList() = runTest(testDispatcher) {
+        val settingsRepo = createSettingsRepo("chat4.preferences_pb")
+        val chatRepo = ChatRepository(FakeChatDao())
+        val provider = object : LLMProvider {
+            override fun streamChat(request: ChatRequest): Flow<ChatEvent> = flow {
+                emit(ChatEvent.TextDelta("Reply"))
+                emit(ChatEvent.Done)
+            }
+        }
+
+        val vm = ChatViewModel(settingsRepo, chatRepo, provider)
+        val collectJob = launch { vm.uiState.collect {} }
+
+        vm.sendMessage("First topic")
+        advanceUntilIdle()
+        val firstConvId = vm.uiState.value.currentConversation!!.id
+
+        vm.startNewChat()
+        advanceUntilIdle()
+        assertNull(vm.uiState.value.currentConversation)
+        assertTrue(vm.uiState.value.messages.isEmpty())
+
+        vm.sendMessage("Second topic")
+        advanceUntilIdle()
+        assertEquals(2, vm.uiState.value.conversations.size)
+
+        vm.deleteConversation(vm.uiState.value.currentConversation!!.id)
+        advanceUntilIdle()
+        assertEquals(1, vm.uiState.value.conversations.size)
+        assertEquals(firstConvId, vm.uiState.value.currentConversation?.id)
         collectJob.cancel()
     }
 }

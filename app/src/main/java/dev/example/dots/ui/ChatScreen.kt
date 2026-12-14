@@ -16,9 +16,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Button
@@ -49,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 @Composable
 fun ChatScreen(
     viewModel: ChatViewModel,
+    onOpenConversations: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -67,9 +69,21 @@ fun ChatScreen(
         modifier = modifier,
         topBar = {
             TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = onOpenConversations) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.List,
+                            contentDescription = "Conversations",
+                        )
+                    }
+                },
                 title = {
                     Column {
-                        Text("Dots")
+                        Text(
+                            text = uiState.currentConversation?.title ?: "Dots",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         val subtitle = uiState.activeProfile?.let {
                             "${it.name} · ${it.modelName}"
                         } ?: "No provider configured"
@@ -83,10 +97,8 @@ fun ChatScreen(
                     }
                 },
                 actions = {
-                    if (uiState.messages.isNotEmpty()) {
-                        IconButton(onClick = { viewModel.clearChat() }) {
-                            Icon(Icons.Outlined.DeleteOutline, contentDescription = "Clear chat")
-                        }
+                    IconButton(onClick = { viewModel.startNewChat() }) {
+                        Icon(Icons.Outlined.AddComment, contentDescription = "New chat")
                     }
                 },
             )

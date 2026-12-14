@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -28,6 +29,7 @@ import dev.example.dots.settings.SettingsScreen
 import dev.example.dots.settings.SettingsViewModel
 import dev.example.dots.ui.ChatScreen
 import dev.example.dots.ui.ChatViewModel
+import dev.example.dots.ui.ConversationsScreen
 import dev.example.dots.ui.DotsTheme
 
 class MainActivity : ComponentActivity() {
@@ -51,11 +53,17 @@ private enum class TopLevelDestination(
     Settings("settings", "Settings", Icons.Outlined.Settings),
 }
 
+private const val ROUTE_CONVERSATIONS = "conversations"
+
 @Composable
 private fun DotsRoot() {
     val app = LocalContext.current.applicationContext as DotsApp
     val chatViewModel: ChatViewModel = viewModel(
-        factory = ChatViewModel.Factory(app.settingsRepository, app.llmProvider),
+        factory = ChatViewModel.Factory(
+            app.settingsRepository,
+            app.chatRepository,
+            app.llmProvider,
+        ),
     )
     val settingsViewModel: SettingsViewModel = viewModel(
         factory = SettingsViewModel.Factory(app.settingsRepository, app.llmProvider),
@@ -65,21 +73,25 @@ private fun DotsRoot() {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
+    val navigateTopLevel: (String) -> Unit = { route ->
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
     Scaffold(
         bottomBar = {
             NavigationBar {
                 TopLevelDestination.entries.forEach { destination ->
+                    val selected = currentRoute == destination.route ||
+                        (destination == TopLevelDestination.Chat && currentRoute == ROUTE_CONVERSATIONS)
                     NavigationBarItem(
-                        selected = currentRoute == destination.route,
-                        onClick = {
-                            navController.navigate(destination.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        selected = selected,
+                        onClick = { navigateTopLevel(destination.route) },
                         icon = { Icon(destination.icon, contentDescription = destination.label) },
                         label = { Text(destination.label) },
                     )
@@ -95,15 +107,27 @@ private fun DotsRoot() {
             composable(TopLevelDestination.Chat.route) {
                 ChatScreen(
                     viewModel = chatViewModel,
-                    onOpenSettings = {
-                        navController.navigate(TopLevelDestination.Settings.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
+                    onOpenConversations = { navController.navigate(ROUTE_CONVERSATIONS) },
+                    onOpenSettings = { navigateTopLevel(TopLevelDestination.Settings.route) },
+                )
+            }
+            composable(ROUTE_CONVERSATIONS) {
+                val chatState by chatViewModel.uiState.collectAsStateWithLifecycle()
+                ConversationsScreen(
+                    conversations = chatState.conversations,
+                    currentConversationId = chatState.currentConversation?.id,
+                    onSelectConversation = { id ->
+                        chatViewModel.selectConversation(id)
+                        navController.popBackStack()
                     },
+                    onNewChat = {
+                        chatViewModel.startNewChat()
+                        navController.popBackStack()
+                    },
+                    onDeleteConversation = { id ->
+                        chatViewModel.deleteConversation(id)
+                    },
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable(TopLevelDestination.Settings.route) {
