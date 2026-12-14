@@ -27,6 +27,7 @@ import androidx.navigation.compose.rememberNavController
 import dev.example.dots.settings.SettingsScreen
 import dev.example.dots.settings.SettingsViewModel
 import dev.example.dots.ui.ChatScreen
+import dev.example.dots.ui.ChatViewModel
 import dev.example.dots.ui.DotsTheme
 
 class MainActivity : ComponentActivity() {
@@ -53,6 +54,9 @@ private enum class TopLevelDestination(
 @Composable
 private fun DotsRoot() {
     val app = LocalContext.current.applicationContext as DotsApp
+    val chatViewModel: ChatViewModel = viewModel(
+        factory = ChatViewModel.Factory(app.settingsRepository, app.llmProvider),
+    )
     val settingsViewModel: SettingsViewModel = viewModel(
         factory = SettingsViewModel.Factory(app.settingsRepository, app.llmProvider),
     )
@@ -89,7 +93,18 @@ private fun DotsRoot() {
             modifier = Modifier.padding(innerPadding),
         ) {
             composable(TopLevelDestination.Chat.route) {
-                ChatScreen()
+                ChatScreen(
+                    viewModel = chatViewModel,
+                    onOpenSettings = {
+                        navController.navigate(TopLevelDestination.Settings.route) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                )
             }
             composable(TopLevelDestination.Settings.route) {
                 SettingsScreen(viewModel = settingsViewModel)
