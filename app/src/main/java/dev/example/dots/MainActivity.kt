@@ -17,12 +17,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.example.dots.settings.SettingsScreen
+import dev.example.dots.settings.SettingsViewModel
 import dev.example.dots.ui.ChatScreen
 import dev.example.dots.ui.DotsTheme
 
@@ -49,6 +52,11 @@ private enum class TopLevelDestination(
 
 @Composable
 private fun DotsRoot() {
+    val app = LocalContext.current.applicationContext as DotsApp
+    val settingsViewModel: SettingsViewModel = viewModel(
+        factory = SettingsViewModel.Factory(app.settingsRepository, app.llmProvider),
+    )
+
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -73,7 +81,7 @@ private fun DotsRoot() {
                     )
                 }
             }
-        }
+        },
     ) { innerPadding ->
         NavHost(
             navController = navController,
@@ -84,7 +92,7 @@ private fun DotsRoot() {
                 ChatScreen()
             }
             composable(TopLevelDestination.Settings.route) {
-                SettingsScreen()
+                SettingsScreen(viewModel = settingsViewModel)
             }
         }
     }
