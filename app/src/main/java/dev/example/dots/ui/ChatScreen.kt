@@ -10,22 +10,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.List
-import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.AddComment
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +28,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,20 +63,23 @@ fun ChatScreen(
 
     Scaffold(
         modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
                 navigationIcon = {
                     IconButton(onClick = onOpenConversations) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.List,
-                            contentDescription = "Conversations",
-                        )
+                        IconGlyph(Glyph.History, contentDescription = "Conversations")
                     }
                 },
                 title = {
                     Column {
                         Text(
                             text = uiState.currentConversation?.title ?: "Dots",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -98,7 +97,7 @@ fun ChatScreen(
                 },
                 actions = {
                     IconButton(onClick = { viewModel.startNewChat() }) {
-                        Icon(Icons.Outlined.AddComment, contentDescription = "New chat")
+                        IconGlyph(Glyph.Add, contentDescription = "New chat")
                     }
                 },
             )
@@ -114,6 +113,7 @@ fun ChatScreen(
                     EmptyChatPlaceholder(
                         hasProvider = uiState.activeProfile != null,
                         onOpenSettings = onOpenSettings,
+                        onSuggestion = { inputText = it },
                     )
                 } else {
                     LazyColumn(
@@ -156,32 +156,67 @@ fun ChatScreen(
 private fun EmptyChatPlaceholder(
     hasProvider: Boolean,
     onOpenSettings: () -> Unit,
+    onSuggestion: (String) -> Unit,
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .padding(horizontal = 24.dp, vertical = 30.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Surface(
+            modifier = Modifier.size(74.dp),
+            shape = RoundedCornerShape(25.dp),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.13f),
+        ) {
+            IconGlyph(Glyph.Spark, modifier = Modifier.padding(22.dp), tint = MaterialTheme.colorScheme.primary, iconSize = 30.dp)
+        }
+        Spacer(Modifier.height(24.dp))
         Text(
-            text = if (hasProvider) "Start a conversation" else "Configure a provider to start",
-            style = MaterialTheme.typography.titleMedium,
+            text = if (hasProvider) "Ideas, meet\nintelligence." else "Your next idea\nstarts here.",
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+            lineHeight = MaterialTheme.typography.headlineMedium.lineHeight,
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
-            text = if (hasProvider) {
-                "Your messages are sent directly to your configured OpenAI-compatible endpoint."
-            } else {
-                "Add a provider profile with your base URL, API key, and model name in Settings."
-            },
+            text = if (hasProvider) "A quiet space to think, make, and figure things out." else "Bring your own model. Your conversations stay on this device.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.widthIn(max = 280.dp),
         )
         if (!hasProvider) {
             Spacer(Modifier.height(16.dp))
-            Button(onClick = onOpenSettings) {
-                Text("Open Settings")
+            Button(
+                onClick = onOpenSettings,
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+            ) {
+                Text("Set up your model", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.SemiBold)
+            }
+        } else {
+            Spacer(Modifier.height(25.dp))
+            listOf(
+                "Help me brainstorm a name",
+                "Explain something simply",
+                "Draft a thoughtful reply",
+            ).forEach { prompt ->
+                Surface(
+                    onClick = { onSuggestion(prompt) },
+                    shape = RoundedCornerShape(15.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 15.dp, vertical = 13.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(prompt, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        IconGlyph(Glyph.Send, tint = MaterialTheme.colorScheme.primary, iconSize = 17.dp)
+                    }
+                }
             }
         }
     }
@@ -197,7 +232,7 @@ private fun MessageBubble(message: ChatUiMessage) {
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = if (isUser) {
-                MaterialTheme.colorScheme.primaryContainer
+                MaterialTheme.colorScheme.primary
             } else {
                 MaterialTheme.colorScheme.surfaceContainerLow
             },
@@ -208,7 +243,7 @@ private fun MessageBubble(message: ChatUiMessage) {
                     Text(
                         text = message.content,
                         style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        color = MaterialTheme.colorScheme.onPrimary,
                     )
                 } else if (message.content.isEmpty() && message.isStreaming) {
                     Text(
@@ -241,11 +276,7 @@ private fun ErrorBanner(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(
-                imageVector = Icons.Outlined.ErrorOutline,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onErrorContainer,
-            )
+            IconGlyph(Glyph.Spark, tint = MaterialTheme.colorScheme.onErrorContainer, iconSize = 18.dp)
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodySmall,
@@ -253,11 +284,7 @@ private fun ErrorBanner(
                 modifier = Modifier.weight(1f),
             )
             IconButton(onClick = onDismiss) {
-                Icon(
-                    imageVector = Icons.Outlined.Close,
-                    contentDescription = "Dismiss error",
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                )
+                IconGlyph(Glyph.Close, contentDescription = "Dismiss error", tint = MaterialTheme.colorScheme.onErrorContainer)
             }
         }
     }
@@ -295,14 +322,14 @@ private fun ChatInputBar(
                         contentColor = MaterialTheme.colorScheme.onError,
                     ),
                 ) {
-                    Icon(Icons.Outlined.Stop, contentDescription = "Stop generating")
+                    IconGlyph(Glyph.Stop, contentDescription = "Stop generating")
                 }
             } else {
                 FilledIconButton(
                     onClick = onSend,
                     enabled = canSend,
                 ) {
-                    Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Send message")
+                    IconGlyph(Glyph.Send, contentDescription = "Send message")
                 }
             }
         }

@@ -15,12 +15,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -28,7 +22,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -50,6 +43,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.example.dots.ui.Glyph
+import dev.example.dots.ui.IconGlyph
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,7 +69,7 @@ fun SettingsScreen(
                     showEditor = true
                 },
             ) {
-                Icon(Icons.Outlined.Add, contentDescription = "Add provider")
+                IconGlyph(Glyph.Add, contentDescription = "Add provider")
             }
         },
     ) { innerPadding ->
@@ -195,10 +190,10 @@ private fun ProfileCard(
                     )
                 }
                 IconButton(onClick = onEdit) {
-                    Icon(Icons.Outlined.Edit, contentDescription = "Edit profile")
+                    IconGlyph(Glyph.Edit, contentDescription = "Edit profile")
                 }
                 IconButton(onClick = onDelete) {
-                    Icon(Icons.Outlined.Delete, contentDescription = "Delete profile")
+                    IconGlyph(Glyph.Delete, contentDescription = "Delete profile")
                 }
             }
 
@@ -332,12 +327,8 @@ private fun ProfileEditorDialog(
                     },
                     trailingIcon = {
                         IconButton(onClick = { showKey = !showKey }) {
-                            Icon(
-                                imageVector = if (showKey) {
-                                    Icons.Outlined.VisibilityOff
-                                } else {
-                                    Icons.Outlined.Visibility
-                                },
+                            IconGlyph(
+                                glyph = if (showKey) Glyph.EyeOff else Glyph.Eye,
                                 contentDescription = if (showKey) "Hide API key" else "Show API key",
                             )
                         }

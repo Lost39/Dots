@@ -13,10 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -153,10 +149,10 @@ private fun CodeBlockCard(
                     },
                     modifier = Modifier.size(28.dp),
                 ) {
-                    Icon(
-                        imageVector = if (copied) Icons.Outlined.Check else Icons.Outlined.ContentCopy,
+                    IconGlyph(
+                        glyph = if (copied) Glyph.Check else Glyph.Copy,
                         contentDescription = "Copy code",
-                        modifier = Modifier.size(16.dp),
+                        iconSize = 16.dp,
                     )
                 }
             }
