@@ -16,8 +16,9 @@ class McpRepositoryTest {
     val tempFolder = TemporaryFolder()
 
     private class TestCipher : SecretCipher {
-        override fun encrypt(plaintext: String): String = "ENC($plaintext)"
-        override fun decrypt(ciphertext: String): String = ciphertext.removePrefix("ENC(").removeSuffix(")")
+        override fun encrypt(plaintext: String): String = "ENC(${plaintext.reversed()})"
+        override fun decrypt(ciphertext: String): String =
+            ciphertext.removePrefix("ENC(").removeSuffix(")").reversed()
     }
 
     @Test
