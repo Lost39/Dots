@@ -39,7 +39,7 @@ jobs:
         working-directory: termux-packages
         env:
           CI: "true"
-        run: ./scripts/run-docker.sh ./scripts/build-bootstraps.sh --architectures "${{ matrix.architecture }}" --add proot-distro -f
+        run: ./scripts/run-docker.sh ./scripts/build-bootstraps.sh --architectures "${{ matrix.architecture }}" --add proot-distro
 
       - name: Upload bootstrap archive
         uses: actions/upload-artifact@v4
