@@ -34,6 +34,7 @@ jobs:
         run: |
           sed -i 's/^TERMUX_APP__PACKAGE_NAME="com.termux"$/TERMUX_APP__PACKAGE_NAME="dev.example.dots"/' scripts/properties.sh
           grep -q '^TERMUX_APP__PACKAGE_NAME="dev.example.dots"$' scripts/properties.sh
+          find packages -type f -name build.sh -exec sed -i 's|https://mirrors.kernel.org/gnu/|https://ftp.gnu.org/gnu/|g' {} +
 
       - name: Build Dots-specific shell and proot-distro bootstrap
         working-directory: termux-packages
