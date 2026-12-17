@@ -27,6 +27,7 @@ jobs:
           sed -i 's/^TERMUX_APP__PACKAGE_NAME="com.termux"$/TERMUX_APP__PACKAGE_NAME="dev.example.dots"/' scripts/properties.sh
           grep -q '^TERMUX_APP__PACKAGE_NAME="dev.example.dots"$' scripts/properties.sh
           find packages -type f -name build.sh -exec sed -i 's|https://mirrors.kernel.org/gnu/|https://ftp.gnu.org/gnu/|g' {} +
+          sed -i 's|https://www.samba.org/ftp/talloc/|https://download.samba.org/pub/talloc/|g' packages/libtalloc/build.sh
           chmod a+wx .
           python3 - <<'PY'
           from pathlib import Path
