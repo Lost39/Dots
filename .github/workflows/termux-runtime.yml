@@ -35,6 +35,17 @@ jobs:
           sed -i 's/^TERMUX_APP__PACKAGE_NAME="com.termux"$/TERMUX_APP__PACKAGE_NAME="dev.example.dots"/' scripts/properties.sh
           grep -q '^TERMUX_APP__PACKAGE_NAME="dev.example.dots"$' scripts/properties.sh
           find packages -type f -name build.sh -exec sed -i 's|https://mirrors.kernel.org/gnu/|https://ftp.gnu.org/gnu/|g' {} +
+          chmod a+wx .
+          python3 - <<'PY'
+          from pathlib import Path
+
+          script = Path("scripts/build-bootstraps.sh")
+          contents = script.read_text()
+          old = 'mv -f "${BOOTSTRAP_TMPDIR}/bootstrap-${1}.zip" "$TERMUX_PACKAGES_DIRECTORY/"'
+          new = old + ' || return $?'
+          if old not in contents:
+              raise SystemExit("Could not find bootstrap archive move command")
+          script.write_text(contents.replace(old, new, 1))
 
       - name: Build Dots-specific shell and proot-distro bootstrap
         working-directory: termux-packages
