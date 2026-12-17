@@ -1,0 +1,118 @@
+name: Dots embedded Linux runtime
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        architecture:
+          - aarch64
+          - arm
+          - i686
+          - x86_64
+    steps:
+      - name: Check out Dots
+        uses: actions/checkout@v4
+
+      - name: Check out Termux package sources
+        uses: actions/checkout@v4
+        with:
+          repository: termux/termux-packages
+          ref: 342bec6bcafbfe2d20a47b38bf157434199ecf34
+          path: termux-packages
+
+      - name: Set the Dots-specific app prefix
+        working-directory: termux-packages
+        run: |
+          sed -i 's/^TERMUX_APP__PACKAGE_NAME="com.termux"$/TERMUX_APP__PACKAGE_NAME="dev.example.dots"/' scripts/properties.sh
+          grep -q '^TERMUX_APP__PACKAGE_NAME="dev.example.dots"$' scripts/properties.sh
+
+      - name: Build Dots-specific shell and proot-distro bootstrap
+        working-directory: termux-packages
+        env:
+          CI: "true"
+        run: ./scripts/run-docker.sh ./scripts/build-bootstraps.sh --architectures "${{ matrix.architecture }}" --add proot-distro -f
+
+      - name: Upload bootstrap archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: dots-termux-${{ matrix.architecture }}
+          path: termux-packages/bootstrap-${{ matrix.architecture }}.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out Dots
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download bootstrap archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: dots-termux-*
+          merge-multiple: true
+          path: runtime-assets
+
+      - name: Create runtime manifest
+        working-directory: runtime-assets
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          from pathlib import Path
+
+          architectures = {}
+          for architecture in ("aarch64", "arm", "i686", "x86_64"):
+              filename = f"bootstrap-{architecture}.zip"
+              digest = hashlib.sha256(Path(filename).read_bytes()).hexdigest()
+              architectures[architecture] = {"file": filename, "sha256": digest}
+
+          manifest = {
+              "version": "dots-termux-runtime-v1",
+              "applicationId": "dev.example.dots",
+              "termuxPackagesCommit": "342bec6bcafbfe2d20a47b38bf157434199ecf34",
+              "architectures": architectures,
+          }
+          Path("runtime-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+          PY
+
+      - name: Publish runtime assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="dots-termux-runtime-v1"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" \
+              runtime-assets/bootstrap-aarch64.zip \
+              runtime-assets/bootstrap-arm.zip \
+              runtime-assets/bootstrap-i686.zip \
+              runtime-assets/bootstrap-x86_64.zip \
+              runtime-assets/runtime-manifest.json \
+              --clobber \
+              --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$tag" \
+              runtime-assets/bootstrap-aarch64.zip \
+              runtime-assets/bootstrap-arm.zip \
+              runtime-assets/bootstrap-i686.zip \
+              runtime-assets/bootstrap-x86_64.zip \
+              runtime-assets/runtime-manifest.json \
+              --title "Dots embedded Linux runtime v1" \
+              --notes "Custom-prefix Termux bootstrap for dev.example.dots, built from termux/termux-packages at 342bec6bcafbfe2d20a47b38bf157434199ecf34. The Debian proot distro is installed in-app to provide its package catalog. Corresponding package build sources: https://github.com/termux/termux-packages/tree/342bec6bcafbfe2d20a47b38bf157434199ecf34" \
+              --prerelease \
+              --repo "$GITHUB_REPOSITORY"
+          fi

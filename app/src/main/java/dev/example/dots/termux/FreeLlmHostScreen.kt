@@ -5,7 +5,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
-import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,9 +31,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,12 +45,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.io.File
 import dev.example.dots.ui.Glyph
 import dev.example.dots.ui.IconGlyph
 
@@ -64,6 +70,18 @@ fun FreeLlmHostScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var pendingAction by remember { mutableStateOf<ManagedHostAction?>(null) }
     var actionMessage by remember { mutableStateOf<String?>(null) }
+    var terminalCommand by remember { mutableStateOf("") }
+    var selectedLog by remember { mutableStateOf("embedded-runtime.log") }
+    var logText by remember { mutableStateOf("No output yet.") }
+
+    LaunchedEffect(selectedLog) {
+        while (true) {
+            logText = withContext(Dispatchers.IO) {
+                EmbeddedRuntimeService.readLogs(File(context.filesDir, selectedLog))
+            }
+            delay(1_000)
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -74,23 +92,22 @@ fun FreeLlmHostScreen(
     }
 
     fun execute(action: ManagedHostAction) {
-        when (val result = TermuxCommandLauncher.launch(context, action)) {
-            TermuxLaunchResult.Started -> {
-                actionMessage = when (action) {
-                    ManagedHostAction.Setup -> "Setup opened in Termux. Keep Termux open until installation finishes."
-                    ManagedHostAction.Start -> "Start command sent to Termux. Refresh status in a few seconds."
-                    ManagedHostAction.Stop -> "Stop command sent to Termux."
-                    ManagedHostAction.Logs -> "FreeLLMAPI logs opened in a Termux terminal."
-                }
-                if (action != ManagedHostAction.Setup) viewModel.refreshStatus()
+        if (action == ManagedHostAction.Logs) {
+            selectedLog = "freellmapi-server.log"
+            return
+        }
+        try {
+            EmbeddedRuntimeService.launch(context, action)
+            selectedLog = "embedded-runtime.log"
+            actionMessage = when (action) {
+                ManagedHostAction.Setup -> "Runtime setup started. You can follow its progress below."
+                ManagedHostAction.Start -> "FreeLLMAPI start requested."
+                ManagedHostAction.Stop -> "FreeLLMAPI stop requested."
+                ManagedHostAction.Logs -> "Showing server logs."
             }
-            TermuxLaunchResult.NotInstalled -> {
-                actionMessage = "Install Termux from F-Droid, then try again."
-            }
-            TermuxLaunchResult.PermissionMissing -> {
-                actionMessage = "Allow “Run commands in Termux environment” for Dots in Android app permissions."
-            }
-            is TermuxLaunchResult.Failed -> actionMessage = result.message
+            if (action != ManagedHostAction.Setup) viewModel.refreshStatus()
+        } catch (error: Exception) {
+            actionMessage = error.message ?: "Android could not start the embedded runtime."
         }
     }
 
@@ -114,7 +131,7 @@ fun FreeLlmHostScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "LOCAL HOST  /  TERMUX",
+                        text = "LOCAL HOST  /  EMBEDDED LINUX",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold,
@@ -139,8 +156,8 @@ fun FreeLlmHostScreen(
                         modifier = Modifier.fillMaxWidth().padding(17.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text("RUN IN TERMUX", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                        Text("Install the upstream project and dependencies once.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("BUILT-IN LINUX", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        Text("Dots downloads its private Linux runtime on first setup. No separate terminal app or permission is needed.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Button(
                             onClick = { requestAction(ManagedHostAction.Setup) },
                             modifier = Modifier.fillMaxWidth(),
@@ -163,19 +180,74 @@ fun FreeLlmHostScreen(
                             ) { Text("Stop") }
                         }
                         OutlinedButton(
-                            onClick = { openTermux(context) { actionMessage = it } },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
-                        ) {
-                            Text("Open Termux terminal")
-                        }
-                        OutlinedButton(
                             onClick = { requestAction(ManagedHostAction.Logs) },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(14.dp),
                         ) {
-                            Text("View server logs in Termux")
+                            Text("View server logs")
                         }
+                    }
+                }
+            }
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    shape = RoundedCornerShape(22.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(17.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text("EMBEDDED TERMINAL", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        Text("Commands run in the managed Debian environment. Review and tap Run for each command.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedTextField(
+                            value = terminalCommand,
+                            onValueChange = { terminalCommand = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Debian shell command") },
+                            singleLine = true,
+                        )
+                        Button(
+                            onClick = {
+                                try {
+                                    EmbeddedRuntimeService.runTerminalCommand(context, terminalCommand)
+                                    selectedLog = "terminal.log"
+                                    actionMessage = "Terminal command started."
+                                } catch (error: Exception) {
+                                    actionMessage = error.message ?: "Android could not start the terminal."
+                                }
+                            },
+                            enabled = terminalCommand.isNotBlank(),
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                        ) { Text("Run command") }
+                    }
+                }
+            }
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    shape = RoundedCornerShape(22.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(17.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text("RUNTIME OUTPUT", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TextButton(onClick = { selectedLog = "embedded-runtime.log" }) { Text("Setup") }
+                            TextButton(onClick = { selectedLog = "freellmapi-server.log" }) { Text("Server") }
+                            TextButton(onClick = { selectedLog = "terminal.log" }) { Text("Terminal") }
+                        }
+                        Text(
+                            logText,
+                            modifier = Modifier.fillMaxWidth().height(180.dp).background(
+                                MaterialTheme.colorScheme.surfaceContainer,
+                                RoundedCornerShape(12.dp),
+                            ).padding(12.dp),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 }
             }
@@ -230,19 +302,6 @@ fun FreeLlmHostScreen(
                 SetupGuideCard(onOpenSettings = onOpenSettings)
             }
             item {
-                TermuxRequirementsCard(
-                    onOpenGuide = {
-                        openUrl(context, TERMUX_GUIDE_URL) { actionMessage = it }
-                    },
-                    onOpenFirdroid = {
-                        openUrl(context, TERMUX_FDROID_URL) { actionMessage = it }
-                    },
-                    onOpenAppSettings = {
-                        openAppSettings(context) { actionMessage = it }
-                    },
-                )
-            }
-            item {
                 AlwaysAllowCard(
                     enabled = state.alwaysAllowManagedActions,
                     onChange = viewModel::setAlwaysAllowManagedActions,
@@ -250,7 +309,7 @@ fun FreeLlmHostScreen(
             }
             item {
                 Text(
-                    "This uses FreeLLMAPI’s experimental community Termux setup. The managed actions only install, start, or stop this fixed project; they do not expose arbitrary shell commands to the agent.",
+                    "The server and terminal run inside Dots' private Debian environment. Server controls are fixed actions; terminal commands require your direct input and tap.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 2.dp),
@@ -266,10 +325,10 @@ fun FreeLlmHostScreen(
             text = {
                 Text(
                     when (action) {
-                        ManagedHostAction.Setup -> "Termux will install Node.js, Git, and FreeLLMAPI from the selected public GitHub repository. npm may run dependency install scripts."
-                        ManagedHostAction.Start -> "Termux will start FreeLLMAPI from ~/freellmapi and write its output to a local log file."
-                        ManagedHostAction.Stop -> "Termux will stop only the process group recorded for ~/freellmapi."
-                        ManagedHostAction.Logs -> "Termux will display the last 100 lines of the local FreeLLMAPI log. The output stays in Termux."
+                        ManagedHostAction.Setup -> "Dots will download its verified embedded runtime, install Debian packages, clone FreeLLMAPI, and install its dependencies. npm may run dependency install scripts."
+                        ManagedHostAction.Start -> "Dots will start FreeLLMAPI inside its managed Debian environment."
+                        ManagedHostAction.Stop -> "Dots will stop the FreeLLMAPI process started by this app."
+                        ManagedHostAction.Logs -> "Dots will show the local FreeLLMAPI log."
                     },
                 )
             },
@@ -277,7 +336,7 @@ fun FreeLlmHostScreen(
                 Button(onClick = {
                     pendingAction = null
                     execute(action)
-                }) { Text("Continue in Termux") }
+                }) { Text("Continue in Dots") }
             },
             dismissButton = { TextButton(onClick = { pendingAction = null }) { Text("Cancel") } },
         )
@@ -373,35 +432,10 @@ private fun SetupGuideCard(onOpenSettings: () -> Unit) {
             Text("3. In Provider Profiles, use the API URL above, that key, and a model name from the dashboard.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick = onOpenSettings) { Text("Open provider settings") }
             Text(
-                "The server runs in Termux on this phone; Dots opens it through localhost.",
+                "The server runs in Dots' embedded Debian environment; Dots opens it through localhost.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-    }
-}
-
-@Composable
-private fun TermuxRequirementsCard(
-    onOpenGuide: () -> Unit,
-    onOpenFirdroid: () -> Unit,
-    onOpenAppSettings: () -> Unit,
-) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        shape = RoundedCornerShape(22.dp),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(17.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("TERMUX PERMISSIONS", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-            Text("Install Termux from F-Droid (not the outdated Play Store build). In Termux, set allow-external-apps=true in ~/.termux/termux.properties. Then grant Dots “Run commands in Termux environment” from Android app permissions.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Android may suspend Termux in the background. For longer runs, disable its battery optimization; optionally install Termux:API from the same source and use termux-wake-lock.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("“Always allow” here only skips Dots’ extra confirmation for fixed server actions; Android and Termux permissions still apply.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            TextButton(onClick = onOpenGuide) { Text("Open Termux setup guide") }
-            TextButton(onClick = onOpenFirdroid) { Text("Get Termux from F-Droid") }
-            TextButton(onClick = onOpenAppSettings) { Text("Open Dots app permissions") }
         }
     }
 }
@@ -430,15 +464,6 @@ private fun AlwaysAllowCard(
     }
 }
 
-private fun openTermux(context: android.content.Context, onMessage: (String) -> Unit) {
-    when (val result = TermuxCommandLauncher.openTermux(context)) {
-        TermuxLaunchResult.Started -> onMessage("Termux opened.")
-        TermuxLaunchResult.NotInstalled -> onMessage("Install Termux from F-Droid, then try again.")
-        TermuxLaunchResult.PermissionMissing -> onMessage("Allow Termux access in Android app permissions.")
-        is TermuxLaunchResult.Failed -> onMessage(result.message)
-    }
-}
-
 private fun openUrl(context: android.content.Context, url: String, onMessage: (String) -> Unit) {
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -446,20 +471,6 @@ private fun openUrl(context: android.content.Context, url: String, onMessage: (S
         onMessage(error.message ?: "No browser is available.")
     } catch (error: SecurityException) {
         onMessage(error.message ?: "Android blocked opening the browser.")
-    }
-}
-
-private fun openAppSettings(context: android.content.Context, onMessage: (String) -> Unit) {
-    val intent = Intent(
-        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-        Uri.fromParts("package", context.packageName, null),
-    )
-    try {
-        context.startActivity(intent)
-    } catch (error: ActivityNotFoundException) {
-        onMessage(error.message ?: "Android app settings are unavailable.")
-    } catch (error: SecurityException) {
-        onMessage(error.message ?: "Android blocked opening app settings.")
     }
 }
 
@@ -475,6 +486,3 @@ private fun copyToClipboard(
 
 private const val DASHBOARD_URL = "http://127.0.0.1:5173"
 private const val API_BASE_URL = "http://127.0.0.1:3001/v1"
-private const val TERMUX_GUIDE_URL =
-    "https://github.com/tashfeenahmed/freellmapi/blob/main/docs/en/install/02-android-termux.md"
-private const val TERMUX_FDROID_URL = "https://f-droid.org/packages/com.termux/"

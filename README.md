@@ -6,12 +6,14 @@ Dots connects directly from your device to any OpenAI-compatible API endpoint (O
 
 The MCP tab lets you save remote Streamable HTTP servers, connect to them, and inspect discovered tools. Optional bearer tokens are encrypted at rest with Android Keystore.
 
-The Host tab can install and manage the upstream [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) development server through a fixed set of Termux actions. FreeLLMAPI itself runs as a Termux process, not inside the APK; its dashboard is available at `http://127.0.0.1:5173` and its API at `http://127.0.0.1:3001/v1`. Install Termux from F-Droid, enable `allow-external-apps=true`, and grant Dots Termux's Run Command permission. “Always allow” only skips Dots' confirmation for these fixed buttons and does not enable arbitrary agent shell commands. FreeLLMAPI's Android/Termux path is experimental and community-supported.
+The Host tab can install and manage the upstream [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) development server in Dots' embedded Linux runtime. On first setup, Dots downloads a SHA-256-verified custom-prefix Termux bootstrap, then installs Debian through `proot-distro`; Debian and NodeSource package repositories provide Node.js 22 and the other dependencies. No separate Termux app or `RUN_COMMAND` permission is required. The server dashboard is available at `http://127.0.0.1:5173` and its API at `http://127.0.0.1:3001/v1`. The Host tab also provides a user-operated Debian terminal. “Always allow” only skips Dots' confirmation for the fixed server buttons; terminal commands still require the user's direct input and tap.
+
+The embedded bootstrap is built from [termux/termux-packages](https://github.com/termux/termux-packages) at the commit pinned in `.github/workflows/termux-runtime.yml`. Dispatch that workflow once to publish its runtime release assets before using first-run setup. Its source and notices are available from that project and the runtime release notes. The Debian environment uses Debian's package repositories.
 
 ## Build & Test
 
 ### Prerequisites
-- Android SDK (API 37.2)
+- Android SDK (API 36)
 - JDK 21 (or JDK 17+)
 
 ### Build Debug APK
